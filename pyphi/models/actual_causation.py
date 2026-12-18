@@ -7,6 +7,7 @@ import dataclasses
 from collections import namedtuple
 from collections.abc import Iterable
 from collections.abc import Sequence
+from copy import copy
 from typing import Any
 
 import numpy as np
@@ -36,6 +37,7 @@ from .frozen import Frozen
 from .frozen import set_fields
 from .pandas import ToPandasMixin
 from .pandas import records_to_frame
+from .partitions import DirectedJointPartition
 from .partitions import concise_partition
 
 
@@ -57,9 +59,8 @@ class AcRepertoireIrreducibilityAnalysis(
     Attributes
     ----------
     alpha : float
-        α, the integrated cause or effect information. Derived from the
-        unpartitioned and partitioned actual probabilities via the configured
-        ``alpha_measure``.
+        The integrated cause or effect information. AC_4_0 multiplies
+        the positive forward log ratio by the intact selectivity.
     state : tuple[int, ...]
         The state of the mechanism in the specified temporal direction.
     direction : Direction
@@ -67,16 +68,21 @@ class AcRepertoireIrreducibilityAnalysis(
     mechanism : tuple[int, ...]
         The mechanism analyzed.
     purview : tuple[int, ...]
-        The purview over which the unpartitioned actual probability differs
-        the least from the actual probability under the partition.
+        The candidate purview of this occurrence.
     partition : JointPartition or None
         The minimum information partition of the mechanism over the purview
         (``None`` for a null analysis).
     probability : float or decimal.Decimal
-        The unpartitioned actual probability of the purview state. A
-        positive value below the normal float range is a decimal.
+        The unpartitioned probability used in the log ratio. AC_4_0 uses
+        the forward likelihood in both directions. A positive value below
+        the normal float range is a decimal.
     partitioned_probability : float or decimal.Decimal
         The probability under the partition, using the same convention.
+    selectivity : float or decimal.Decimal or None
+        AC_4_0 intact direction-specific weight. The cause weight is the
+        posterior of the observed past under uniform interventions.
+    partition_capacity : float or None
+        AC_4_0 sum of source log alphabet sizes over severed pairs.
     """
 
     def __init__(
@@ -91,7 +97,12 @@ class AcRepertoireIrreducibilityAnalysis(
         partitioned_probability,
         node_labels=None,
         reasons=None,
+        *,
+        selectivity=None,
+        partition_capacity=None,
     ):
+        self.selectivity = selectivity
+        self.partition_capacity = partition_capacity
         self.alpha = alpha
         self.state = state
         self.direction = direction
@@ -105,6 +116,13 @@ class AcRepertoireIrreducibilityAnalysis(
         self._partition_ties: tuple[AcRepertoireIrreducibilityAnalysis, ...] | None = (
             None
         )
+
+    @property
+    def normalized_alpha(self):
+        """AC_4_0 loss per bit of partition capacity, if applicable."""
+        if self.partition_capacity is None:
+            return None
+        return self.alpha / self.partition_capacity if self.partition_capacity else 0.0
 
     def _pandas_record(self):
         labels = self.node_labels
@@ -257,6 +275,18 @@ class AcRepertoireIrreducibilityAnalysis(
         partition_str = (
             concise_partition(self.partition) if self.partition is not None else None
         )
+        if self.selectivity is None:
+            probabilities = (
+                Row("Probability", self.probability),
+                Row("Partitioned probability", self.partitioned_probability),
+            )
+        else:
+            probabilities = (
+                Row("Selectivity", self.selectivity),
+                Row("Normalized α", self.normalized_alpha),
+                Row("Forward probability", self.probability),
+                Row("Partitioned forward probability", self.partitioned_probability),
+            )
         return Description(
             title=cls,
             sections=(
@@ -272,8 +302,7 @@ class AcRepertoireIrreducibilityAnalysis(
                         Row("Purview", purview_str),
                         Row("State", str(self.state)),
                         Row("Partition", partition_str),
-                        Row("Probability", self.probability),
-                        Row("Partitioned probability", self.partitioned_probability),
+                        *probabilities,
                     ),
                 ),
             ),
@@ -339,9 +368,7 @@ class CausalLink(Displayable, cmp.Orderable, ToPandasMixin, Serializable):
 
     @property
     def alpha(self):
-        """float: The difference between the mechanism's unpartitioned and
-        partitioned actual probabilities.
-        """
+        """float: The strength of the selected causal link."""
         return self._ria.alpha
 
     @property
@@ -434,10 +461,9 @@ class CausalLink(Displayable, cmp.Orderable, ToPandasMixin, Serializable):
         self,
     ) -> tuple[AcRepertoireIrreducibilityAnalysis, ...] | None:
         """Tuple of tied :class:`AcRepertoireIrreducibilityAnalysis`
-        instances under symmetric over-determination — minimal candidates
-        sharing alpha_max with non-comparable purviews (Albantakis et al.
-        2019, Definition 1 outcome 2). ``None`` when the actual cause
-        is unique."""
+        instances at maximum α. AC_2019 retains minimal candidates
+        (Albantakis et al. 2019, Definition 1 outcome 2). AC_4_0 retains
+        all maxima, including nested purviews. A unique link has no ties."""
         return self._purview_ties
 
     @property
@@ -921,13 +947,17 @@ class AcSystemIrreducibilityAnalysis(
     Attributes
     ----------
     alpha : float
-        𝒜, the transition-level integrated cause-effect information: the
-        distance between the unpartitioned account and this analysis's
-        partitioned account.
+        AC_2019 account loss or AC_4_0 direct transition strength.
+    cause, effect : AcRepertoireIrreducibilityAnalysis or None
+        Full-pair AC_4_0 directional analyses, each with its own minimum
+        partitions. An unrequested direction is absent. The bidirectional
+        strength is the smaller of the two raw scores.
     direction : Direction
         The causal direction the account is taken over.
     account : Account
-        The account of the whole transition.
+        The account of the whole transition for AC_2019. AC_4_0 scores the
+        transition directly and leaves both accounts unset. Use
+        :func:`pyphi.actual.account` to unfold links separately.
     partitioned_account : Account
         The account of the partitioned transition.
     partition : DirectedJointPartition
@@ -963,7 +993,12 @@ class AcSystemIrreducibilityAnalysis(
         config=None,
         provenance=None,
         reasons=None,
+        *,
+        cause=None,
+        effect=None,
     ):
+        self.cause = cause
+        self.effect = effect
         # Declared ``float``; ``None`` is accepted at construction.
         self.alpha = alpha  # pyright: ignore[reportAttributeAccessIssue]
         self.direction = direction
@@ -997,6 +1032,24 @@ class AcSystemIrreducibilityAnalysis(
     @property
     def partition_ties(self) -> tuple[AcSystemIrreducibilityAnalysis, ...]:
         """All minima for this transition, including this analysis."""
+        if self._partition_ties is None and (
+            self.cause is not None or self.effect is not None
+        ):
+            # Reuse the two directional tie groups. Materialize the legacy
+            # flat view only on request, sharing their evidence among peers.
+            peers = [self]
+            for result in (self.cause, self.effect):
+                if result is None or not numerics.eq(result.alpha, self.alpha):
+                    continue
+                for ria in result.partition_ties or (result,):
+                    partition = DirectedJointPartition(
+                        ria.direction, ria.partition, self.node_labels
+                    )
+                    if partition != self.partition:
+                        peer = copy(self)
+                        peer.partition = partition
+                        peers.append(peer)
+            self.set_ties(peers)
         return self._partition_ties or (self,)
 
     @property
@@ -1058,11 +1111,23 @@ class AcSystemIrreducibilityAnalysis(
     def _describe(self, verbosity: int) -> Description:
         cls = type(self).__name__
         account = self.account
-        num_links = len(account) if account is not None else None
-        sum_alpha = account._sum_alpha if account is not None else None
-        partition_str = (
-            concise_partition(self.partition) if self.partition is not None else None
-        )
+        details: list[Row] = []
+        for label, result in (("Cause", self.cause), ("Effect", self.effect)):
+            if result is not None:
+                details.append(Row(f"{label} α", result.alpha))
+                if result.partition is not None:
+                    details.append(
+                        Row(f"{label} partition", concise_partition(result.partition))
+                    )
+        if not details:
+            partition_str = (
+                concise_partition(self.partition) if self.partition is not None else None
+            )
+            details.append(Row("Partition", partition_str))
+        if account is not None:
+            details.extend(
+                (Row("Causal links", len(account)), Row("Σα", account._sum_alpha))
+            )
         before_str = (
             fmt.state(self.before_state) if self.before_state is not None else None
         )
@@ -1079,9 +1144,7 @@ class AcSystemIrreducibilityAnalysis(
                     Row("System", self._system_label()),
                     Row("Before state", before_str),
                     Row("After state", after_str),
-                    Row("Partition", partition_str),
-                    Row("Causal links", num_links),
-                    Row("Σα", sum_alpha),
+                    *details,
                 ),
             ),
         ]
@@ -1155,6 +1218,8 @@ class AcSystemIrreducibilityAnalysis(
         if not isinstance(other, AcSystemIrreducibilityAnalysis):
             return NotImplemented
         if self.direction != other.direction:
+            return False
+        if self.cause != other.cause or self.effect != other.effect:
             return False
         if self.account != other.account:
             return False

@@ -1495,6 +1495,8 @@ def _encode_ac_ria(ria: Any, *, include_peers: bool) -> Any:
         # probabilities.
         purview=_opt_tuple(ria.purview),
         partition=_enc_optional(ria.partition),
+        selectivity=_enc_ac_probability(ria.selectivity),
+        partition_capacity=ria.partition_capacity,
         probability=_enc_ac_probability(ria.probability),
         partitioned_probability=_enc_ac_probability(ria.partitioned_probability),
         partition_tie_peers=_enc_peers(
@@ -1515,6 +1517,8 @@ def _decode_ac_ria(struct: Any) -> Any:
         mechanism=tuple(struct.mechanism),
         purview=_opt_tuple(struct.purview),
         partition=_dec_optional(struct.partition),
+        selectivity=_dec_ac_probability(struct.selectivity),
+        partition_capacity=struct.partition_capacity,
         probability=_dec_ac_probability(struct.probability),
         partitioned_probability=_dec_ac_probability(struct.partitioned_probability),
         node_labels=_dec_labels(struct.node_labels),
@@ -1603,6 +1607,8 @@ def _encode_ac_sia(s: Any, *, include_peers: bool, include_nexus: bool = False) 
     return schema.AcSIASchema(
         alpha=None if s.alpha is None else float(s.alpha),
         direction=_enc_optional_direction(s.direction),
+        cause=_enc_optional(s.cause),
+        effect=_enc_optional(s.effect),
         account=_enc_optional(s.account),
         partitioned_account=_enc_optional(s.partitioned_account),
         partition=_enc_optional(s.partition),
@@ -1616,7 +1622,10 @@ def _encode_ac_sia(s: Any, *, include_peers: bool, include_nexus: bool = False) 
         reasons=_enc_reasons(s.reasons),
         config=_enc_config(s.config),
         provenance=_enc_optional(s.provenance),
-        tie_peers=_enc_peers(
+        # Directional RIAs already contain all AC_4_0 partitions.
+        tie_peers=()
+        if s.cause is not None or s.effect is not None
+        else _enc_peers(
             s, s.partition_ties, _encode_ac_sia, include_peers=include_peers
         ),
         nexus_tie_peers=nexus_peers,
@@ -1629,6 +1638,8 @@ def _decode_ac_sia(struct: Any) -> Any:
     instance = AcSystemIrreducibilityAnalysis(
         alpha=struct.alpha,
         direction=_dec_optional(struct.direction),
+        cause=_dec_optional(struct.cause),
+        effect=_dec_optional(struct.effect),
         account=_dec_optional(struct.account),
         partitioned_account=_dec_optional(struct.partitioned_account),
         partition=_dec_optional(struct.partition),

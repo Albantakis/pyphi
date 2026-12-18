@@ -491,6 +491,8 @@ class AcRIASchema(msgspec.Struct, frozen=True, tag="ac_ria"):
     partition_tie_peers: tuple["AcRIASchema", ...] = ()
     node_labels: NodeLabelsField = None
     reasons: tuple[str, ...] | None = None
+    selectivity: float | str | None = None
+    partition_capacity: float | None = None
 
 
 class CausalLinkSchema(msgspec.Struct, frozen=True, tag="causal_link"):
@@ -529,6 +531,8 @@ class AcSIASchema(msgspec.Struct, frozen=True, tag="ac_sia"):
     tie_peers: tuple["AcSIASchema", ...] = ()
     # None outside a nexus. An empty tuple denotes a unique maximum.
     nexus_tie_peers: tuple["AcSIASchema", ...] | None = None
+    cause: AcRIASchema | None = None
+    effect: AcRIASchema | None = None
 
 
 # --- Complex (embeds a substrate, hence after the substrate schema) -----------

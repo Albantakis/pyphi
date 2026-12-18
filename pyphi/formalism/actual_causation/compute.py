@@ -451,6 +451,7 @@ def _directed_account(
     allow_neg=False,
     *,
     algorithms: _Algorithms | None = None,
+    link_evaluator=None,
     **options,
 ):
     """Return the set of all
@@ -478,7 +479,7 @@ def _directed_account(
         **options,
     )
     links = map_reduce(
-        _evaluate_causal_link,
+        link_evaluator or _evaluate_causal_link,
         mechanisms,
         total=mechanisms.total if isinstance(mechanisms, NonemptySubsets) else None,
         ordered=True,
@@ -608,13 +609,13 @@ def _get_partitions(transition, direction, mechanism_partition_scheme=None):
             yield partition
 
 
-def _partition_analyses(cuts, map_kwargs, options):
+def _partition_analyses(cuts, map_kwargs, options, *, evaluator=None):
     """Bound the number of full accounts retained by the eager map backend."""
     # Each batch must still be large enough to trigger parallel dispatch.
     size = max(64, options["sequential_threshold"]) if options["parallel"] else 64
     for batch in batched(cuts, size, strict=False):
         yield from map_reduce(
-            _evaluate_partition,
+            evaluator or _evaluate_partition,
             batch,
             map_kwargs=map_kwargs,
             ordered=True,

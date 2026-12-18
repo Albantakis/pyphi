@@ -113,8 +113,8 @@ P0 · P1 · P2 · P3 · P4 · P5 · P6 · **P6a** (free-threaded 3.14t CI lane +
 
 | Item | Blocker |
 |---|---|
+| P14c | Opt-in `AC_4_0` is experimental. Transition 𝒜 and causal accounts are implemented for review. `AC_2019` remains the default. |
 | Approximate inference for high-treewidth $\varphi_s$ (loopy BP / MCMC) | Post-2.0 research: pushing `mip_search="UPPER_BOUND"` past the exact variable-elimination treewidth ceiling (`8×8` square 2D grids / `18u` dense) requires replacing exact log-sum-exp elimination for $Z_c$ and $p_e(s')$ with approximate loopy belief propagation or MCMC, which trades away exact $s^*$ certification and strict one-sided upper-bound guarantees. |
-| P14c | Second AC formalism (4.0-style α) — unsettled theory **and** awaiting a collaborator's notes; no reference implementation |
 | P11.95c case (b) (impl) | Theory **resolved**: CES is **not** a complete substrate invariant even on *complexes* (explicit n=3 reversible and strictly positive sole-complex counterexamples share an identical CES without substrate isomorphism; `test/integration/test_ces_completeness.py`). Substrate isomorphism is therefore not necessary for equal CES (and residual ties in a selected CES can also split under relabeling); a general CES-isomorphism / `intrinsic_equivalence` solver stays post-2.0 research |
 | P16 | Approximation framework — research direction; its one near slice (Zaeemzadeh bounded-exact) is gated on P13 SP2 |
 | Generative-relations compression (serialize "Lever 2") | Post-2.0 optimization **research**, not a blocker. Concrete relations are deterministically derivable from the distinctions (P6b: the candidate family is `combinations_with_nonempty_intersection` over distinction purview-unions), so a CES could persist its distinctions plus a generation flag and **regenerate** relations on load, instead of storing them at all. The serialize rewrite's normalization (distinctions stored once, relations referencing them by index) + msgpack already removed the dominant bloat (rule154 1.31 MB → 43 KB), so the remaining payoff is small and it carries **persist-vs-recompute semantics risk** (regeneration must be byte-identical; `AnalyticalRelations` vs `ConcreteRelations`; behavior if `config` differs on reload). Gate: re-measure new-format file sizes on real large structures; open only if they are still large. |
@@ -3220,7 +3220,7 @@ Codifying one now:
    P14b** (which brings `phi_fold` into core, closing P8), **P14d,
    P15**, and the post-freeze performance work **P17 and P18**.
    Carve-outs: **P16** (approximation framework) is post-2.0; **P14c**
-   (second AC formalism) is excluded pending Larissa's notes; **P12c**
+   (experimental AC formalism) is outside the release criteria; **P12c**
    (xarray coord labels) is deferred pending a hands-on xarray
    evaluation — included only if the maintainer decides it earns its
    keep. P17 / P18 may fall back to post-2.0 *only if* initial scoping
@@ -3247,7 +3247,7 @@ Codifying one now:
 P14d) lands before the P15 surface freeze; the post-freeze performance
 items P17 then P18 follow (they are internal-only and do not reopen the
 frozen surface). The **official 2.0 release is cut only after every item
-above is complete** — P16 (post-2.0) and P14c (pending Larissa) are the
+above is complete** — P16 (post-2.0) and P14c (experimental) are the
 sole carve-outs.
 
 Conditions 1, 4, and 5 together mean the public surface is stable
@@ -3288,8 +3288,8 @@ end-to-end correctness; the binary goldens remain byte-identical.
   `state-space-api`.
 
 - *AC k-ary:* **landed and tested** (`test/test_actual_kary.py`; `test/test_actual.py`
-  validates 2019 Fig. 11 — seven 3-state voters → 4-state winner, α_c = 1.893). What is
-  deferred is the *4.0-style AC formalism object* (P14c), not k-ary AC repertoire support.
+  validates 2019 Fig. 11 — seven 3-state voters → 4-state winner, α_c = 1.893). P14c also
+  supports mixed alphabets with source-dependent cut capacities.
   A handful of `TODO extend to nonbinary` comments remain in narrower helper/measure paths
   (`distribution.py`, `node.py`, `measures/distribution.py`).
 - *Leverage:* Unlocks Gómez-style multivalued research.
@@ -3573,44 +3573,22 @@ fixed the consumer surface (`MatchingAnalysis(world_distribution=...)`).
 
 **P14c. Second AC formalism — IIT-4.0-style α measures**
 
-Register a second actual-causation formalism alongside `AC2019Formalism` that
-computes α from IIT-4.0-style information (generalized intrinsic difference /
-intrinsic information over repertoires) rather than the 2019 framework's
-pointwise mutual information (PMI/WPMI). Selected by
-`config.formalism.actual_causation.version`, mirroring the IIT-version switch
-across the registered IIT formalisms.
+The experimental `AC_4_0` formalism is available alongside `AC_2019`
+through `config.formalism.actual_causation.version`. Both directions
+compare realized forward likelihoods, weighted by intact effect or cause
+selectivity. Each uses a separate normalized search over disintegrating
+partitions. Transition 𝒜 is the smaller raw score at the two selected
+partitions. Links maximize independently and keep every tied purview,
+including supersets.
 
-The registry seam was built in P11.88: `ACTUAL_CAUSATION_FORMALISM_REGISTRY`,
-`config.formalism.actual_causation.version`, and per-formalism
-`compatible_measures` gating all exist; only `AC_2019` is registered.
+The default background is fixed at the observed past state. Inputs omitted
+from an occurrence within the transition are causally marginalized.
+This implementation evaluates specified transitions and accounts. A new
+exclusion criterion across transition boundaries and relations between
+links remain research questions.
 
-Not a measure swap. The 2019 α is `probability_distance` (PMI/WPMI) applied to
-scalar state-probabilities `(p, q) -> float` from the
-`actual_causation_measures` registry. IIT-4.0-style α uses GID / intrinsic
-information, which are distribution/system measures over *repertoires*, not
-`(p, q)` scalars. The α definition, the measure plumbing, the
-partitioned-repertoire and α-aggregation schemes, and the `version` key are all
-design questions requiring a fresh spec.
-
-- *Status:* Deferred, blocked on theory. Albantakis endorses the direction
-  ("always use forward information," which also dissolves the cause-weighting
-  asymmetry), but the load-bearing pieces are unsettled: normalization, the
-  updated 4.0 cut scheme, and whether the current AC code matches the 2019
-  paper. The planned 4.0 AC implementation was never written, so there is no
-  reference. Resume after her notes / a design conversation.
-- *Precursor resolved:* the cause-direction background-weighting question is
-  answered (cause conditions on the after-state, effect on the before-state; a
-  2016 bug, fixed by the `TransitionSystem` refactor and locked by
-  `test_cause_repertoire_conditions_background_on_after_state`). It no longer
-  blocks this work; a forward-information reformulation would make the question
-  moot regardless.
-- *Files:* `pyphi/formalism/actual_causation/formalism.py` (new formalism
-  object), `compute.py` (α via GID/II; new entries in the
-  partitioned-repertoire / background / α-aggregation registries),
-  `pyphi/formalism/base.py` (registration), `pyphi/conf/formalism.py`
-  (`ActualCausationConfig` version key + compatible measures).
-- *Process:* brainstorm → spec → plan → implement; surface the unsettled theory
-  decisions rather than baking in defaults.
+See `docs/howto/actual-causation-4.md`, `pyphi/formalism/actual_causation/iit4.py`
+and `test/formalism/test_ac4.py`.
 
 **P14d. Auxiliary module refresh — substrate generator, visualize, and downstream utilities**
 

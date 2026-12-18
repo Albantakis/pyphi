@@ -304,7 +304,9 @@ class ActualCausationConfig:
 
     version: str = "AC_2019"
     """The actual-causation formalism: ``"AC_2019"`` (Albantakis et al. 2019)
-    is the only registered version."""
+    is the default. Experimental ``"AC_4_0"`` applies ordinary selectivity
+    to positive forward log ratios in both directions. It requires
+    ``"PMI"``, ``"JOINT_PARTITION_ALL"`` and ``"PRODUCT"``."""
     alpha_measure: str = "PMI"
     """The pointwise information measure behind a causal link's strength α:
     ``"PMI"`` (default; pointwise mutual information, the 2019 paper) or

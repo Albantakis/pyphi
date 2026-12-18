@@ -449,7 +449,14 @@ def _resolve_ac_search[V: _AcAnalysis](
 def _ac_alpha_ties[V: _AcAnalysis](
     candidates: Iterable[V], *, maximize: bool
 ) -> tuple[V, ...]:
-    """Keep only contenders for the extremal α, in input order.
+    """Keep only contenders for the extremal α, in input order."""
+    return _ac_score_ties(candidates, maximize=maximize, key=lambda c: c.alpha)
+
+
+def _ac_score_ties[V](
+    candidates: Iterable[V], *, maximize: bool, key: Callable[[V], float]
+) -> tuple[V, ...]:
+    """Keep all contenders for the extremal score, in input order.
 
     Tolerance equality is not transitive. Track the exact extremum even
     when the improvement is within tolerance, then check the remaining
@@ -458,7 +465,7 @@ def _ac_alpha_ties[V: _AcAnalysis](
     best = None
     contenders: list[V] = []
     for candidate in candidates:
-        score = candidate.alpha
+        score = key(candidate)
         if best is None or (score > best if maximize else score < best):
             if best is not None and not numerics.eq(score, best):
                 contenders.clear()
@@ -468,7 +475,7 @@ def _ac_alpha_ties[V: _AcAnalysis](
         contenders.append(candidate)
     if len(contenders) <= 1:
         return tuple(contenders)
-    return _tied_with_extremum(contenders, [c.alpha for c in contenders], best)
+    return _tied_with_extremum(contenders, [key(c) for c in contenders], best)
 
 
 def _ac_cascade[V: _AcAnalysis](

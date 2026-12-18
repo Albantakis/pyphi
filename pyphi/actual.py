@@ -949,6 +949,9 @@ class Transition(Serializable):
         """
         direction = validate._coerce_direction(direction)
         mechanism, purviews = self._link_inputs(mechanism, purviews)
+        provider = getattr(_active_ac_formalism(), "potential_purviews", None)
+        if provider is not None:
+            return list(provider(self, direction, mechanism, purviews))
         return list(self._potential_purviews(direction, mechanism, purviews))
 
     def _potential_purviews(self, direction, mechanism, purviews):
@@ -1076,7 +1079,8 @@ def account(
         Candidate groups in the same format as ``mechanisms``.
         ``None`` includes every eligible purview.
     allow_neg : bool, optional
-        Include negative α in the purview search and retain nonzero links.
+        AC_4_0 requires false. For AC_2019, true includes negative α in
+        the purview search and retains nonzero links.
         Each partition search minimizes signed α and each purview search
         maximizes it. With PMI, comparing a zero probability to a positive
         one yields −∞, and the reverse comparison yields +∞.
@@ -1136,7 +1140,10 @@ def sia(transition, direction=Direction.BIDIRECTIONAL, *, parallel=None, progres
     Returns
     -------
     AcSystemIrreducibilityAnalysis
-        The analysis of the transition.
+        The analysis of the transition. With AC_4_0, ``cause`` and
+        ``effect`` hold the requested directional analyses. The default
+        bidirectional ``alpha`` is the smaller of their two raw scores.
+        Call :func:`account` separately to evaluate individual links.
     """
     direction = validate._coerce_direction(direction, allow_bi=True)
     return _active_ac_formalism().evaluate_system(
